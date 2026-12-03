@@ -75,11 +75,15 @@ jobs:
       - name: Install dependencies
         run: npm ci
         
+      # Fails this job on high/critical advisories so they show as a red
+      # check. CI Summary doesn't wait on it: a new advisory would otherwise
+      # block every PR, Dependabot's auto-merges included, until it's fixed.
+      # The daily Security Monitoring workflow opens an issue for them.
       - name: Run npm audit
         run: npm audit --audit-level=high
-        continue-on-error: true
-        
+
       - name: Run security tests (requires dev server)
+        if: ${{ !cancelled() }}
         run: |
           # Start dev server in background
           npm run dev &
@@ -293,7 +297,8 @@ jobs:
           # Fail if any critical job failed or was cancelled. This job is the
           # check main's branch protection requires, and Dependabot auto-merge
           # waits on it, so a cancelled E2E shard must not count as a pass.
-          # (The security audit is reported above but does not block.)
+          # (The security audit is reported above but does not block; see
+          # the comment on its npm audit step.)
           failed=0
           for job in \
             "Quality checks:${{ needs.quality.result }}" \
