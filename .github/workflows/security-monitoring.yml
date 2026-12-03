@@ -14,11 +14,11 @@ jobs:
   security-scan:
     name: Daily Security Scan
     runs-on: ubuntu-latest
-    
+
     steps:
       - name: Checkout code
         uses: actions/checkout@v7
-        
+
       - name: Setup Node.js
         uses: actions/setup-node@v7
         with:
@@ -28,27 +28,31 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      # Fails the run on high/critical advisories, which opens an issue
+      # (last step) and makes GitHub notify about the failed run.
       - name: Run comprehensive security audit
+        id: audit
         run: |
           echo "Running npm audit..."
           npm audit --audit-level=moderate || true
-          
+
           echo "Generating detailed security report..."
           npm audit --json > security-report.json || true
-          
+
           echo "Checking for high/critical vulnerabilities..."
-          if npm audit --audit-level=high; then
+          if npm audit --audit-level=high > /dev/null; then
             echo "✅ No high/critical vulnerabilities found"
           else
-            echo "⚠️ High/critical vulnerabilities detected"
-            echo "Please review and update dependencies"
+            echo "::error::High/critical vulnerabilities detected. Run npm audit fix or update the affected dependencies."
+            exit 1
           fi
-          
+
       - name: Check for outdated dependencies
+        if: ${{ !cancelled() }}
         run: |
           echo "Checking for outdated packages..."
           npm outdated || echo "Some packages are outdated"
-          
+
       - name: Upload security report
         uses: actions/upload-artifact@v7
         if: always()
@@ -56,47 +60,77 @@ jobs:
           name: security-report-${{ github.run_number }}
           path: security-report.json
           retention-days: 30
-          
-      - name: Create issue on security findings
-        if: failure()
+
+      # Keeps a single "Security Alert" issue in sync with the audit: opened
+      # by the first failing run, closed by the next clean one. Issues are
+      # matched by title, so it doesn't depend on labels existing.
+      - name: Open or close the security issue
+        if: ${{ !cancelled() && (steps.audit.outcome == 'failure' || steps.audit.outcome == 'success') }}
         uses: actions/github-script@v9
+        env:
+          AUDIT_OUTCOME: ${{ steps.audit.outcome }}
         with:
           script: |
-            const title = `Security Alert: Vulnerabilities detected - ${new Date().toISOString().split('T')[0]}`;
-            const body = `
-            ## Security Scan Results
-            
-            The daily security scan has detected potential vulnerabilities in the project dependencies.
-            
-            ### Action Required
-            - Review the security report artifact from this workflow run
-            - Update vulnerable dependencies
-            - Run \`npm audit fix\` to automatically fix issues where possible
-            - For manual fixes, update package.json and run \`npm install\`
-            
-            ### Workflow Run
-            [View full security scan results](${context.payload.repository.html_url}/actions/runs/${context.runId})
-            
-            This issue was automatically created by the security monitoring workflow.
-            `;
-            
-            // Check if similar issue already exists
-            const issues = await github.rest.issues.listForRepo({
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              labels: ['security', 'automated'],
-              state: 'open'
-            });
-            
-            if (issues.data.length === 0) {
-              await github.rest.issues.create({
-                owner: context.repo.owner,
-                repo: context.repo.repo,
-                title: title,
-                body: body,
-                labels: ['security', 'automated', 'high-priority']
-              });
+            const fs = require('fs');
+            const { owner, repo } = context.repo;
+            const runUrl = `${context.payload.repository.html_url}/actions/runs/${context.runId}`;
+            const open = (await github.paginate(github.rest.issues.listForRepo, {
+              owner, repo, state: 'open', per_page: 100,
+            })).filter((i) => !i.pull_request && i.title.startsWith('Security Alert:'));
+
+            if (process.env.AUDIT_OUTCOME === 'success') {
+              for (const issue of open) {
+                await github.rest.issues.createComment({
+                  owner, repo, issue_number: issue.number,
+                  body: `The audit is clean again ([run](${runUrl})). Closing.`,
+                });
+                await github.rest.issues.update({
+                  owner, repo, issue_number: issue.number,
+                  state: 'closed', state_reason: 'completed',
+                });
+                core.info(`Closed #${issue.number}.`);
+              }
+              return;
             }
+
+            if (open.length > 0) {
+              core.info(`#${open[0].number} is already open; not opening another.`);
+              return;
+            }
+
+            let findings = '';
+            try {
+              const report = JSON.parse(fs.readFileSync('security-report.json', 'utf8'));
+              findings = Object.values(report.vulnerabilities ?? {})
+                .filter((v) => v.severity === 'high' || v.severity === 'critical')
+                .map((v) => {
+                  const advisories = v.via.filter((a) => typeof a === 'object').map((a) => `[${a.title}](${a.url})`);
+                  const detail = advisories.length ? advisories.join(', ') : `via ${v.via.join(', ')}`;
+                  return `- **${v.name}** (${v.severity}): ${detail}`;
+                })
+                .join('\n');
+            } catch (error) {
+              core.warning(`Could not read security-report.json: ${error.message}`);
+            }
+
+            const body = [
+              `The security scan found high or critical advisories in the root \`package-lock.json\` (\`${context.ref}\`).`,
+              '',
+              findings || '_See the workflow run for the list._',
+              '',
+              'Run `npm audit` locally for details. `npm audit fix` resolves most of them by updating the lockfile.',
+              'This issue closes itself on the first clean scan.',
+              '',
+              `[Workflow run](${runUrl})`,
+            ].join('\n');
+
+            const { data: issue } = await github.rest.issues.create({
+              owner, repo,
+              title: `Security Alert: high/critical npm advisories (${new Date().toISOString().slice(0, 10)})`,
+              body,
+              labels: ['security', 'automated'],
+            });
+            core.info(`Opened #${issue.number}.`);
 
   dependency-review:
     name: Dependency License Check
