@@ -1,6 +1,8 @@
 import { getThemeStyles, EmailColors, EmailSpacing } from './EmailStyles.js';
+import { escapeHtml, safeHref } from '../html-escape.js';
 
 interface ButtonProps {
+  /** Only http(s), mailto, tel and '#' links are kept; anything else becomes '#'. */
   href: string;
   text: string;
   variant?: 'primary' | 'secondary';
@@ -17,7 +19,7 @@ export function Button({ href, text, variant = 'primary', isDarkMode = false, fu
     <table role="presentation" cellspacing="0" cellpadding="0" border="0" ${fullWidth ? 'width="100%"' : ''} style="margin: ${EmailSpacing.margin.sm} 0;">
       <tr>
         <td align="${fullWidth ? 'center' : 'left'}">
-          <a href="${href}" target="_blank" style="${styles.button} ${variantStyles} ${widthStyle}" class="mobile-button ${variant === 'primary' ? 'darkmode-button-primary' : 'darkmode-button-secondary'}">
+          <a href="${escapeHtml(safeHref(href))}" target="_blank" style="${styles.button} ${variantStyles} ${widthStyle}" class="mobile-button ${variant === 'primary' ? 'darkmode-button-primary' : 'darkmode-button-secondary'}">
             ${text}
           </a>
         </td>

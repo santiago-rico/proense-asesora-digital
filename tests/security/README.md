@@ -138,7 +138,7 @@ The tests validate compliance with:
 
 ### Implementation Standards
 - All forms require CSRF tokens
-- Input sanitization using DOMPurify
+- HTML escaping of every form value in the emails (`src/utils/html-escape.ts`)
 - File upload restrictions (type, size, count)
 - Rate limiting (5 requests/minute for forms)
 - HTTP method validation

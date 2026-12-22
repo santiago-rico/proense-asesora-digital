@@ -12,6 +12,7 @@ import {
   Divider,
   type DataTableRow
 } from './EmailComponents.js';
+import { escapeHtmlFields, mailtoHref } from '../html-escape.js';
 
 interface CancellationData {
   nombreCompleto: string;
@@ -39,12 +40,17 @@ interface EmailTemplateProps {
 }
 
 export function CancellationRequestTemplate({ 
-  data, 
-  attachedFiles, 
+  data: rawData, 
+  attachedFiles: rawAttachedFiles, 
   isUserEmail, 
   isDarkMode = false,
   baseUrl
 }: EmailTemplateProps): string {
+  // Every submitted value is plain text: escape it once, here, where it enters the HTML.
+  const data = escapeHtmlFields(rawData);
+  const attachedFiles = escapeHtmlFields(rawAttachedFiles);
+  const replyHref = mailtoHref(rawData.email, `Re: Solicitud de Cancelación - ${rawData.nombreAseguradora}`);
+  
   const preheader = isUserEmail 
     ? `Confirmación de tu solicitud de cancelación - ${data.nombreAseguradora}`
     : `Solicitud de cancelación: ${data.nombreCompleto}`;
@@ -252,12 +258,12 @@ export function CancellationRequestTemplate({
     <table role="presentation" cellspacing="0" cellpadding="0" border="0" width="100%">
       <tr>
         <td>
-          ${Button({
-            href: `mailto:${data.email}?subject=Re: Solicitud de Cancelación - ${data.nombreAseguradora}`,
+          ${replyHref ? Button({
+            href: replyHref,
             text: 'Contactar Cliente',
             variant: 'primary',
             isDarkMode
-          })}
+          }) : ''}
         </td>
         <td align="right">
           ${Button({

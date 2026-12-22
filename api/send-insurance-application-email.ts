@@ -5,12 +5,12 @@ import { sendTransactionalEmail } from '../src/utils/brevo.js';
 import formidable from 'formidable';
 import fs from 'fs';
 import { z } from 'zod';
-import { JSDOM } from 'jsdom';
 import { withRateLimit, rateLimitConfigs } from './_utils/rate-limiter.js';
 import { InsuranceApplicationTemplate } from '../src/utils/email-templates/InsuranceApplicationTemplate.js';
 import { getNotificationEmails } from './_utils/notification-emails.js';
 import { describeFileHead, detectFileFormat } from './_utils/file-signature.js';
 import { CSRF_ERROR_CODE } from '../src/utils/csrf-error.js';
+import { toPlainText } from '../src/utils/html-escape.js';
 import {
   HOGAR_ASEGURABILIDAD_KEYS,
   HOGAR_ASEGURABILIDAD_REQUIRED_MESSAGE,
@@ -232,16 +232,9 @@ async function handler(
 
   try {
     // Dynamic imports for security modules
-    const dompurifyModule = await import('dompurify');
-    const DOMPurify = typeof dompurifyModule.default === 'function' ? dompurifyModule.default : dompurifyModule;
     const { parseCookie } = await import('cookie');
     const { default: Tokens } = await import('csrf') as unknown as { default: new() => { verify: (secret: string, token: string) => boolean } };
     const tokens = new Tokens();
-    
-    // Initialize DOMPurify with JSDOM
-    const window = new JSDOM('').window;
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const DOMPurifyInstance = (DOMPurify as any)(window);
     
     // Verify CSRF token
     const cookies = parseCookie(req.headers.cookie || '');
@@ -329,32 +322,6 @@ async function handler(
     // the client's Declaración de Asesoría y Conformidad.
     const declaracionAceptadaEn = new Date();
     
-    // Sanitize all text fields to prevent XSS
-    const sanitizedData = {
-      ...formData,
-      nombreCompleto: DOMPurifyInstance.sanitize(formData.nombreCompleto),
-      telefono: DOMPurifyInstance.sanitize(formData.telefono),
-      email: DOMPurifyInstance.sanitize(formData.email),
-      tipoSeguro: DOMPurifyInstance.sanitize(formData.tipoSeguro),
-      metodoPago: DOMPurifyInstance.sanitize(formData.metodoPago),
-      periodicidadPago: DOMPurifyInstance.sanitize(formData.periodicidadPago),
-      numeroCedula: formData.numeroCedula ? DOMPurifyInstance.sanitize(formData.numeroCedula) : undefined,
-      beneficiarios: formData.beneficiarios ? DOMPurifyInstance.sanitize(formData.beneficiarios) : undefined,
-      listaBeneficiarios: formData.listaBeneficiarios ? DOMPurifyInstance.sanitize(formData.listaBeneficiarios) : undefined,
-      numeroCedulaRepLegal: formData.numeroCedulaRepLegal ? DOMPurifyInstance.sanitize(formData.numeroCedulaRepLegal) : undefined,
-      nit: formData.nit ? DOMPurifyInstance.sanitize(formData.nit) : undefined,
-      enfermedadesEspecificar: formData.enfermedadesEspecificar ? DOMPurifyInstance.sanitize(formData.enfermedadesEspecificar) : undefined,
-      valorActualDeuda: formData.valorActualDeuda ? DOMPurifyInstance.sanitize(formData.valorActualDeuda) : undefined,
-      ingresosNoDeclarante: formData.ingresosNoDeclarante ? DOMPurifyInstance.sanitize(formData.ingresosNoDeclarante) : undefined,
-      egresosNoDeclarante: formData.egresosNoDeclarante ? DOMPurifyInstance.sanitize(formData.egresosNoDeclarante) : undefined,
-      activosNoDeclarante: formData.activosNoDeclarante ? DOMPurifyInstance.sanitize(formData.activosNoDeclarante) : undefined,
-      pasivosNoDeclarante: formData.pasivosNoDeclarante ? DOMPurifyInstance.sanitize(formData.pasivosNoDeclarante) : undefined,
-      ...Object.fromEntries(SALUD_ASEGURABILIDAD_QUESTIONS.filter(q => q.type === 'text').map(q => [
-        q.key,
-        formData[q.key] ? DOMPurifyInstance.sanitize(formData[q.key]!) : undefined,
-      ])),
-    } as InsuranceApplicationData;
-
     const attachments: { name: string; content: string }[] = [];
     const attachedFileNames: Record<string, string[]> = {};
 
@@ -364,7 +331,8 @@ async function handler(
         attachedFileNames[key] = [];
         for (const file of fileArray) {
           const fileContent = fileContents.get(file.filepath) ?? fs.readFileSync(file.filepath);
-          const filename = file.originalFilename || 'attachment.dat';
+          // The attachment's name as typed, minus line breaks and control characters
+          const filename = toPlainText(file.originalFilename, 'attachment.dat');
           attachments.push({
             name: filename,
             content: fileContent.toString('base64'),
@@ -392,9 +360,10 @@ async function handler(
     const baseUrl = req.headers.host ? `https://${req.headers.host}` : undefined;
 
     // 1. Email to User
-    const userEmailSubject = `Confirmación de tu solicitud de seguro: ${formData.tipoSeguro}`;
+    // Subjects and the recipient name are headers, not HTML: values go in as typed, minus line breaks.
+    const userEmailSubject = `Confirmación de tu solicitud de seguro: ${toPlainText(formData.tipoSeguro)}`;
     const userEmailHtmlContent = InsuranceApplicationTemplate({
-      data: sanitizedData,
+      data: formData,
       attachedFiles: attachedFileNames,
       isUserEmail: true,
       isDarkMode: false,
@@ -404,15 +373,15 @@ async function handler(
 
     const userBrevoPayload = {
       sender: { name: senderName, email: senderEmail },
-      to: [{ email: sanitizedData.email, name: sanitizedData.nombreCompleto }],
+      to: [{ email: formData.email, name: toPlainText(formData.nombreCompleto) }],
       subject: userEmailSubject,
       htmlContent: userEmailHtmlContent,
     };
 
     // 2. Email to Agent
-    const agentEmailSubject = `Nueva Solicitud de Póliza: ${sanitizedData.nombreCompleto} - ${sanitizedData.tipoSeguro}`;
+    const agentEmailSubject = `Nueva Solicitud de Póliza: ${toPlainText(formData.nombreCompleto)} - ${toPlainText(formData.tipoSeguro)}`;
     const agentEmailHtmlContent = InsuranceApplicationTemplate({
-      data: sanitizedData,
+      data: formData,
       attachedFiles: attachedFileNames,
       isUserEmail: false,
       isDarkMode: false,

@@ -13,6 +13,7 @@ import {
   Divider
 } from './EmailComponents.js';
 import { getThemeStyles } from './EmailStyles.js';
+import { escapeHtmlFields, mailtoHref } from '../html-escape.js';
 import {
   HOGAR_ASEGURABILIDAD_TITLE,
   HOGAR_ASEGURABILIDAD_DISCLAIMER,
@@ -86,13 +87,18 @@ interface EmailTemplateProps {
 }
 
 export function InsuranceApplicationTemplate({ 
-  data, 
-  attachedFiles, 
+  data: rawData, 
+  attachedFiles: rawAttachedFiles, 
   isUserEmail, 
   isDarkMode = false,
   baseUrl,
   declaracionAceptadaEn
 }: EmailTemplateProps): string {
+  // Every submitted value is plain text: escape it once, here, where it enters the HTML.
+  const data = escapeHtmlFields(rawData);
+  const attachedFiles = escapeHtmlFields(rawAttachedFiles);
+  const replyHref = mailtoHref(rawData.email);
+  
   const preheader = isUserEmail 
     ? `Confirmación de tu solicitud de ${data.tipoSeguro}`
     : `Nueva solicitud de póliza: ${data.nombreCompleto}`;
@@ -492,13 +498,13 @@ export function InsuranceApplicationTemplate({
     
     ${Spacer({ height: 'md' })}
     
-    ${Button({
-      href: `mailto:${data.email}`,
+    ${replyHref ? Button({
+      href: replyHref,
       text: 'Responder al Cliente',
       variant: 'primary',
       isDarkMode,
       fullWidth: false
-    })}
+    }) : ''}
   `;
   
   const content = isUserEmail ? userContent : agentContent;

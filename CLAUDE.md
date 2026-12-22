@@ -167,10 +167,11 @@ const response = await fetch('/api/endpoint', {
 ```
 
 #### XSS Protection
-Server-side input sanitization prevents Cross-Site Scripting:
-- **DOMPurify**: All user inputs sanitized using DOMPurify with JSDOM
-- **File Names**: File upload names are sanitized
-- **Email Content**: HTML content is sanitized before email generation
+Form values are plain text and are encoded where they are output (`src/utils/html-escape.ts`):
+- **Email HTML**: each template escapes its submitted data once, on entry (`escapeHtmlFields`). The templates' own markup (`<strong>` in `Paragraph` text and the like) is not escaped, so never pass submitted values to a component except through the escaped `data`
+- **Links**: `Button` only keeps http(s), mailto, tel and `#` hrefs (`safeHref`) and escapes them; reply links are built with `mailtoHref`, which validates the address and URL-encodes the subject
+- **Headers and file names**: email subjects, Brevo recipient names and attachment names use the values as typed, minus line breaks and control characters (`toPlainText`), not HTML-escaped
+- **No DOMPurify or jsdom in `api/`**: jsdom's patched releases can't be loaded by Vercel's launcher; jsdom is a devDependency for the Vitest environment only. `tests/api/html-escaping.test.ts` covers every endpoint
 
 #### Bot Protection
 Honeypot fields catch automated submissions:

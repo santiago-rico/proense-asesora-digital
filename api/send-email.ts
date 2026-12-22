@@ -1,10 +1,10 @@
 import type { VercelRequest, VercelResponse } from './_utils/vercel-types.js';
 import { z } from 'zod';
-import { JSDOM } from 'jsdom';
 import { withRateLimit, rateLimitConfigs } from './_utils/rate-limiter.js';
 import { LeadTemplate } from '../src/utils/email-templates/LeadTemplate.js';
 import { getNotificationEmails } from './_utils/notification-emails.js';
 import { CSRF_ERROR_CODE } from '../src/utils/csrf-error.js';
+import { toPlainText } from '../src/utils/html-escape.js';
 
 // Define the validation schema with Zod
 const leadFormSchema = z.object({
@@ -22,17 +22,9 @@ async function handler(
 ) {
   try {
     // Dynamic imports for CommonJS modules
-    const dompurifyModule = await import('dompurify');
-    // Handle both default export and named export cases
-    const DOMPurify = typeof dompurifyModule.default === 'function' ? dompurifyModule.default : dompurifyModule;
     const { parseCookie } = await import('cookie');
     const { default: Tokens } = await import('csrf') as unknown as { default: new() => { verify: (secret: string, token: string) => boolean } };
     const tokens = new Tokens();
-    
-    // Initialize DOMPurify with JSDOM
-    const window = new JSDOM('').window;
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const DOMPurifyInstance = (DOMPurify as any)(window);
     
     // Verify CSRF token
     const cookies = parseCookie(req.headers.cookie || '');
@@ -82,22 +74,19 @@ async function handler(
       return res.status(500).json({ message: 'Server configuration error for sending email.' });
     }
 
-    // Sanitize inputs to prevent XSS
-    const sanitizedNombre = DOMPurifyInstance.sanitize(nombre);
-    const sanitizedMensaje = DOMPurifyInstance.sanitize(mensaje || '');
-
-    const subject = `Nuevo Lead de Asesoría: ${sanitizedNombre}`;
+    // The subject is a header, not HTML: the name goes in as typed, minus line breaks.
+    const subject = `Nuevo Lead de Asesoría: ${toPlainText(nombre)}`;
     
     // Get the base URL from the request
     const baseUrl = req.headers.host ? `https://${req.headers.host}` : undefined;
     
-    // Use the new email template
+    // The template escapes every value where it enters the HTML.
     const htmlContent = LeadTemplate({
-      nombre: sanitizedNombre,
+      nombre,
       email,
       telefono,
       tipoSeguro,
-      mensaje: sanitizedMensaje
+      mensaje,
     }, false, baseUrl);
 
     const brevoPayload = {
