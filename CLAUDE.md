@@ -171,7 +171,7 @@ Form values are plain text and are encoded where they are output (`src/utils/htm
 - **Email HTML**: each template escapes its submitted data once, on entry (`escapeHtmlFields`). The templates' own markup (`<strong>` in `Paragraph` text and the like) is not escaped, so never pass submitted values to a component except through the escaped `data`
 - **Links**: `Button` only keeps http(s), mailto, tel and `#` hrefs (`safeHref`) and escapes them; reply links are built with `mailtoHref`, which validates the address and URL-encodes the subject
 - **Headers and file names**: email subjects, Brevo recipient names and attachment names use the values as typed, minus line breaks and control characters (`toPlainText`), not HTML-escaped
-- **No DOMPurify or jsdom in `api/`**: jsdom's patched releases can't be loaded by Vercel's launcher; jsdom is a devDependency for the Vitest environment only. `tests/api/html-escaping.test.ts` covers every endpoint
+- **No DOMPurify or jsdom in `api/`**: jsdom's patched releases can't be loaded by Vercel's launcher, so no deployed code may import it. It is still installed in production: we list it as a devDependency for the Vitest environment, and `@sanity/client` → `get-it` → `vitest` → `jsdom` (optional peers) installs it even with `--omit=dev`. Installed is harmless; imported is what crashes the functions, which `tests/api/runtime-packages-load.test.ts` and `npm run check:api` guard. `tests/api/html-escaping.test.ts` covers every endpoint
 
 #### Bot Protection
 Honeypot fields catch automated submissions:
