@@ -552,7 +552,7 @@ describe('handler — vida and salud declaración de asegurabilidad', () => {
     }
   });
 
-  it('sanitizes the número de asegurado before it reaches the emails', async () => {
+  it('escapes the número de asegurado in the emails', async () => {
     const res = await submit(vidaSubmission({
       saludCovidUci: 'si',
       saludCovidNumeroAsegurado: '<script>alert(1)</script><b onmouseover="x()">7</b>',
@@ -561,12 +561,14 @@ describe('handler — vida and salud declaración de asegurabilidad', () => {
     expect(res.statusCode).toBe(200);
     for (const html of sentHtml()) {
       expect(html).toContain(saludQuestion('saludCovidNumeroAsegurado'));
+      // Shown as text, not interpreted: no tag survives, and nothing is escaped twice.
       expect(html).not.toContain('<script>alert(1)');
-      expect(html).not.toContain('onmouseover');
+      expect(html).not.toContain('<b onmouseover');
+      expect(html).toContain('&lt;script&gt;alert(1)&lt;/script&gt;&lt;b onmouseover=&quot;x()&quot;&gt;7&lt;/b&gt;');
     }
   });
 
-  it('sanitizes the "¿Cuál o cuáles?" detail and emails it under its question', async () => {
+  it('escapes the "¿Cuál o cuáles?" detail and emails it under its question', async () => {
     const res = await submit(saludSubmission({
       saludDiagnosticos: 'si',
       saludDiagnosticosDetalle: 'Diabetes tipo 2<script>alert(1)</script><img src=x onerror="x()">',
@@ -580,7 +582,8 @@ describe('handler — vida and salud declaración de asegurabilidad', () => {
       expect(question).toBeGreaterThan(html.indexOf(`1. ${saludQuestion('saludDiagnosticos')}`));
       expect(html.indexOf('Diabetes tipo 2', question)).toBeGreaterThan(question);
       expect(html).not.toContain('<script>alert(1)');
-      expect(html).not.toContain('onerror');
+      expect(html).not.toContain('<img src=x');
+      expect(html).toContain('Diabetes tipo 2&lt;script&gt;alert(1)&lt;/script&gt;&lt;img src=x onerror=&quot;x()&quot;&gt;');
     }
   });
 

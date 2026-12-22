@@ -1,10 +1,10 @@
 import type { VercelRequest, VercelResponse } from './_utils/vercel-types.js';
 import { sendTransactionalEmail } from '../src/utils/brevo.js';
-import { JSDOM } from 'jsdom';
 import { withRateLimit, rateLimitConfigs } from './_utils/rate-limiter.js';
 import { getNotificationEmails } from './_utils/notification-emails.js';
 import { CSRF_ERROR_CODE } from '../src/utils/csrf-error.js';
 import { backendQuoteSchema } from './_schemas/quote-request-schema.js';
+import { escapeHtmlFields, toPlainText } from '../src/utils/html-escape.js';
 
 // Defines the expected structure of the quote request data
 export interface QuoteRequestData {
@@ -137,11 +137,13 @@ function logIncompleteSubmission(data: QuoteRequestData): void {
 }
 
 export async function QuoteRequestTemplate(
-  data: QuoteRequestData,
+  rawData: QuoteRequestData,
   isUserEmail: boolean,
   isDarkMode: boolean = false,
   baseUrl?: string
 ): Promise<string> {
+  // Every submitted value is plain text: escape it once, here, where it enters the HTML.
+  const data = escapeHtmlFields(rawData);
   const { BaseTemplate } = await import('../src/utils/email-templates/BaseTemplate.js');
   const {
     Heading,
@@ -542,20 +544,11 @@ async function handler(req: VercelRequest, res: VercelResponse) {
 
   try {
     // Dynamic imports for security modules
-    const dompurifyModule = await import('dompurify');
-    // Handle both ES module and CommonJS default export
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const DOMPurify = (dompurifyModule as any).default || dompurifyModule;
     const { parseCookie } = await import('cookie');
     const { default: Tokens } = (await import('csrf')) as unknown as {
       default: new () => { verify: (secret: string, token: string) => boolean };
     };
     const tokens = new Tokens();
-
-    // Initialize DOMPurify with JSDOM
-    const window = new JSDOM('').window;
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const DOMPurifyInstance = DOMPurify(window);
 
     // Verify CSRF token
     const cookies = parseCookie(req.headers.cookie || '');
@@ -599,85 +592,6 @@ async function handler(req: VercelRequest, res: VercelResponse) {
       },
     };
 
-    // Sanitize all text fields to prevent XSS
-    const sanitizedData: QuoteRequestData = {
-      firstName: DOMPurifyInstance.sanitize(formData.firstName),
-      lastName: DOMPurifyInstance.sanitize(formData.lastName),
-      birthDate: {
-        day: DOMPurifyInstance.sanitize(formData.birthDate.day),
-        month: DOMPurifyInstance.sanitize(formData.birthDate.month),
-        year: DOMPurifyInstance.sanitize(formData.birthDate.year),
-      },
-      phoneNumber: DOMPurifyInstance.sanitize(formData.phoneNumber),
-      email: DOMPurifyInstance.sanitize(formData.email),
-      cedula: DOMPurifyInstance.sanitize(formData.cedula),
-      city: DOMPurifyInstance.sanitize(formData.city),
-      address: DOMPurifyInstance.sanitize(formData.address),
-      employmentStatus: DOMPurifyInstance.sanitize(formData.employmentStatus),
-      occupationSector: formData.occupationSector ? DOMPurifyInstance.sanitize(formData.occupationSector) : undefined,
-      insuranceType: DOMPurifyInstance.sanitize(formData.insuranceType),
-      monthlyIncome: formData.monthlyIncome ? DOMPurifyInstance.sanitize(formData.monthlyIncome) : undefined,
-      maritalStatus: formData.maritalStatus ? DOMPurifyInstance.sanitize(formData.maritalStatus) : undefined,
-      hasChildren: formData.hasChildren as 'si' | 'no' | '' | undefined,
-      height: formData.height ? DOMPurifyInstance.sanitize(formData.height) : undefined,
-      weight: formData.weight ? DOMPurifyInstance.sanitize(formData.weight) : undefined,
-      epsName: formData.epsName ? DOMPurifyInstance.sanitize(formData.epsName) : undefined,
-      practicesSports: formData.practicesSports as 'si' | 'no' | '' | undefined,
-      sportsDetails: formData.sportsDetails ? DOMPurifyInstance.sanitize(formData.sportsDetails) : undefined,
-      hasHealthConditions: formData.hasHealthConditions as 'si' | 'no' | '' | undefined,
-      healthConditionsDetails: formData.healthConditionsDetails
-        ? DOMPurifyInstance.sanitize(formData.healthConditionsDetails)
-        : undefined,
-      vehiclePlate: formData.vehiclePlate ? DOMPurifyInstance.sanitize(formData.vehiclePlate) : undefined,
-      vehicleCity: formData.vehicleCity ? DOMPurifyInstance.sanitize(formData.vehicleCity) : undefined,
-      vehicleType: formData.vehicleType ? DOMPurifyInstance.sanitize(formData.vehicleType) : undefined,
-      vehicleUse: formData.vehicleUse ? DOMPurifyInstance.sanitize(formData.vehicleUse) : undefined,
-      hasAccessories: formData.hasAccessories as 'si' | 'no' | '' | undefined,
-      accessoriesValue: formData.accessoriesValue ? DOMPurifyInstance.sanitize(formData.accessoriesValue) : undefined,
-      accessoriesType: formData.accessoriesType ? DOMPurifyInstance.sanitize(formData.accessoriesType) : undefined,
-      insuredPropertyAddress: formData.insuredPropertyAddress ? DOMPurifyInstance.sanitize(formData.insuredPropertyAddress) : undefined,
-      insuredPropertyCity: formData.insuredPropertyCity ? DOMPurifyInstance.sanitize(formData.insuredPropertyCity) : undefined,
-      buildingFloors: formData.buildingFloors ? DOMPurifyInstance.sanitize(formData.buildingFloors) : undefined,
-      estrato: formData.estrato ? DOMPurifyInstance.sanitize(formData.estrato) : undefined,
-      propertyType: formData.propertyType ? DOMPurifyInstance.sanitize(formData.propertyType) : undefined,
-      propertyUse: formData.propertyUse ? DOMPurifyInstance.sanitize(formData.propertyUse) : undefined,
-      propertyRelationship: formData.propertyRelationship ? DOMPurifyInstance.sanitize(formData.propertyRelationship) : undefined,
-      ownerName: formData.ownerName ? DOMPurifyInstance.sanitize(formData.ownerName) : undefined,
-      ownerCedula: formData.ownerCedula ? DOMPurifyInstance.sanitize(formData.ownerCedula) : undefined,
-      ownerBirthDate: formData.ownerBirthDate ? DOMPurifyInstance.sanitize(formData.ownerBirthDate) : undefined,
-      residesInProperty: formData.residesInProperty as 'si' | 'no' | '' | undefined,
-      constructionType: formData.constructionType ? DOMPurifyInstance.sanitize(formData.constructionType) : undefined,
-      constructionYear: formData.constructionYear ? DOMPurifyInstance.sanitize(formData.constructionYear) : undefined,
-      unitFloor: formData.unitFloor ? DOMPurifyInstance.sanitize(formData.unitFloor) : undefined,
-      basementCount: formData.basementCount ? DOMPurifyInstance.sanitize(formData.basementCount) : undefined,
-      propertyArea: formData.propertyArea ? DOMPurifyInstance.sanitize(formData.propertyArea) : undefined,
-      hasEconomicActivity: formData.hasEconomicActivity as 'si' | 'no' | '' | undefined,
-      propertyValue: formData.propertyValue ? DOMPurifyInstance.sanitize(formData.propertyValue) : undefined,
-      wantsContentsCoverage: formData.wantsContentsCoverage as 'si' | 'no' | '' | undefined,
-      contentsValue: formData.contentsValue ? DOMPurifyInstance.sanitize(formData.contentsValue) : undefined,
-      electricContentsValue: formData.electricContentsValue ? DOMPurifyInstance.sanitize(formData.electricContentsValue) : undefined,
-      theftValue: formData.theftValue ? DOMPurifyInstance.sanitize(formData.theftValue) : undefined,
-      portableContentsValue: formData.portableContentsValue ? DOMPurifyInstance.sanitize(formData.portableContentsValue) : undefined,
-      insuranceMethod: formData.insuranceMethod ? DOMPurifyInstance.sanitize(formData.insuranceMethod) : undefined,
-      preExistingConditions: formData.preExistingConditions
-        ? DOMPurifyInstance.sanitize(formData.preExistingConditions)
-        : undefined,
-      petType: formData.petType ? DOMPurifyInstance.sanitize(formData.petType) : undefined,
-      petName: formData.petName ? DOMPurifyInstance.sanitize(formData.petName) : undefined,
-      petGender: formData.petGender ? DOMPurifyInstance.sanitize(formData.petGender) : undefined,
-      petAge: formData.petAge ? DOMPurifyInstance.sanitize(formData.petAge) : undefined,
-      petBreed: formData.petBreed ? DOMPurifyInstance.sanitize(formData.petBreed) : undefined,
-      petVaccinated: formData.petVaccinated as 'si' | 'no' | '' | undefined,
-      petHasSeriousIllness: formData.petHasSeriousIllness as 'si' | 'no' | '' | undefined,
-      petSeriousIllnessDetails: formData.petSeriousIllnessDetails
-        ? DOMPurifyInstance.sanitize(formData.petSeriousIllnessDetails)
-        : undefined,
-      additionalComments: formData.additionalComments
-        ? DOMPurifyInstance.sanitize(formData.additionalComments)
-        : undefined,
-      acceptTerms: formData.acceptTerms,
-    };
-
     const senderName = process.env.BREVO_SENDER_NAME || 'Proense Asesora Digital';
     const senderEmail = process.env.BREVO_SENDER_EMAIL || 'no-reply@proense.co';
     const notificationRecipients = getNotificationEmails('cotizacion');
@@ -693,24 +607,25 @@ async function handler(req: VercelRequest, res: VercelResponse) {
       mascotas: 'Seguro de Mascotas',
     };
 
-    const formattedInsuranceType = insuranceTypeMap[sanitizedData.insuranceType] || sanitizedData.insuranceType;
+    const formattedInsuranceType = insuranceTypeMap[formData.insuranceType] || formData.insuranceType;
 
-    logIncompleteSubmission(sanitizedData);
+    logIncompleteSubmission(formData);
 
     // 1. Email to User
     const userEmailSubject = `Confirmación de Solicitud de Cotización - Proense Seguros`;
-    const userEmailHtmlContent = await QuoteRequestTemplate(sanitizedData, true, false, baseUrl);
+    const userEmailHtmlContent = await QuoteRequestTemplate(formData, true, false, baseUrl);
 
     const userBrevoPayload = {
       sender: { name: senderName, email: senderEmail },
-      to: [{ email: sanitizedData.email, name: `${sanitizedData.firstName} ${sanitizedData.lastName}` }],
+      // Brevo puts the name in the To: header, outside the HTML: no escaping, no line breaks.
+      to: [{ email: formData.email, name: toPlainText(`${formData.firstName} ${formData.lastName}`) }],
       subject: userEmailSubject,
       htmlContent: userEmailHtmlContent,
     };
 
     // 2. Email to Agent
     const agentEmailSubject = `Nueva Solicitud de Cotización - ${formattedInsuranceType}`;
-    const agentEmailHtmlContent = await QuoteRequestTemplate(sanitizedData, false, false, baseUrl);
+    const agentEmailHtmlContent = await QuoteRequestTemplate(formData, false, false, baseUrl);
 
     const agentBrevoPayload = {
       sender: { name: senderName, email: senderEmail },

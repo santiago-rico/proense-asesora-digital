@@ -3,12 +3,12 @@ import { sendTransactionalEmail } from '../src/utils/brevo.js';
 import formidable from 'formidable';
 import fs from 'fs';
 import { z } from 'zod';
-import { JSDOM } from 'jsdom';
 import { withRateLimit, rateLimitConfigs } from './_utils/rate-limiter.js';
 import { ModificationRequestTemplate } from '../src/utils/email-templates/ModificationRequestTemplate.js';
 import { getNotificationEmails } from './_utils/notification-emails.js';
 import { describeFileHead, detectFileFormat } from './_utils/file-signature.js';
 import { CSRF_ERROR_CODE } from '../src/utils/csrf-error.js';
+import { toPlainText } from '../src/utils/html-escape.js';
 
 const MAX_FILE_SIZE = 5 * 1024 * 1024; // 5 MB
 const ALLOWED_MIME_TYPES = [
@@ -95,16 +95,9 @@ async function handler(req: VercelRequest, res: VercelResponse) {
 
     try {
         // Dynamic imports for security modules
-        const dompurifyModule = await import('dompurify');
-        const DOMPurify = typeof dompurifyModule.default === 'function' ? dompurifyModule.default : dompurifyModule;
         const { parseCookie } = await import('cookie');
         const { default: Tokens } = await import('csrf') as unknown as { default: new() => { verify: (secret: string, token: string) => boolean } };
         const tokens = new Tokens();
-        
-        // Initialize DOMPurify with JSDOM
-        const window = new JSDOM('').window;
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        const DOMPurifyInstance = (DOMPurify as any)(window);
         
         // Verify CSRF token
         const cookies = parseCookie(req.headers.cookie || '');
@@ -155,16 +148,17 @@ async function handler(req: VercelRequest, res: VercelResponse) {
 
         const validatedData = validationResult.data;
 
+        // Plain text as submitted: the email template escapes each value where it enters the HTML.
         const formData: ModificationData = {
-            nombreCompleto: DOMPurifyInstance.sanitize(validatedData.nombreCompleto),
-            numeroCedula: DOMPurifyInstance.sanitize(validatedData.numeroCedula),
-            telefono: DOMPurifyInstance.sanitize(validatedData.telefono),
-            email: DOMPurifyInstance.sanitize(validatedData.email),
-            nombreAseguradora: DOMPurifyInstance.sanitize(validatedData.nombreAseguradora),
-            numeroPoliza: validatedData.numeroPoliza ? DOMPurifyInstance.sanitize(validatedData.numeroPoliza) : '',
-            tipoSeguro: DOMPurifyInstance.sanitize(validatedData.tipoSeguro),
-            otroSeguro: validatedData.otroSeguro ? DOMPurifyInstance.sanitize(validatedData.otroSeguro) : undefined,
-            modificaciones: DOMPurifyInstance.sanitize(validatedData.modificaciones),
+            nombreCompleto: validatedData.nombreCompleto,
+            numeroCedula: validatedData.numeroCedula,
+            telefono: validatedData.telefono,
+            email: validatedData.email,
+            nombreAseguradora: validatedData.nombreAseguradora,
+            numeroPoliza: validatedData.numeroPoliza || '',
+            tipoSeguro: validatedData.tipoSeguro,
+            otroSeguro: validatedData.otroSeguro || undefined,
+            modificaciones: validatedData.modificaciones,
             aceptaTerminosYPolitica: validatedData.aceptaTerminosYPolitica,
         };
 
@@ -189,8 +183,10 @@ async function handler(req: VercelRequest, res: VercelResponse) {
                             console.warn(`[modificacion] rejected upload: declared=${file.mimetype}, size=${file.size}, head=${describeFileHead(fileContent)}`);
                             throw new Error(`El tipo de archivo de ${file.originalFilename} no es válido.`);
                         }
-                        attachments.push({ name: file.originalFilename || 'archivo', content: fileContent.toString('base64') });
-                        attachedFileNames[key].push(file.originalFilename || 'archivo');
+                        // The attachment's name as typed, minus line breaks and control characters
+                        const fileName = toPlainText(file.originalFilename, 'archivo');
+                        attachments.push({ name: fileName, content: fileContent.toString('base64') });
+                        attachedFileNames[key].push(fileName);
                     }
                 }
             }
@@ -232,7 +228,7 @@ async function handler(req: VercelRequest, res: VercelResponse) {
 
         await sendTransactionalEmail({
             sender: { name: senderName, email: senderEmail },
-            to: [{ email: formData.email, name: formData.nombreCompleto }],
+            to: [{ email: formData.email, name: toPlainText(formData.nombreCompleto) }],
             subject: 'Confirma tu Solicitud de Modificación de Póliza',
             htmlContent: clientEmailHtmlContent,
         });
@@ -240,7 +236,7 @@ async function handler(req: VercelRequest, res: VercelResponse) {
         await sendTransactionalEmail({
             sender: { name: senderName, email: senderEmail },
             to: notificationRecipients,
-            subject: `Solicitud de Modificación: ${formData.nombreCompleto}`,
+            subject: `Solicitud de Modificación: ${toPlainText(formData.nombreCompleto)}`,
             htmlContent: agentEmailHtmlContent,
             attachment: attachments.length > 0 ? attachments : undefined,
         });

@@ -10,6 +10,7 @@ import {
   BulletList,
   Divider
 } from './EmailComponents.js';
+import { escapeHtmlFields } from '../html-escape.js';
 
 interface LeadTemplateData {
   nombre: string;
@@ -19,7 +20,9 @@ interface LeadTemplateData {
   mensaje?: string;
 }
 
-export function LeadTemplate(data: LeadTemplateData, isDarkMode: boolean = false, baseUrl?: string): string {
+export function LeadTemplate(rawData: LeadTemplateData, isDarkMode: boolean = false, baseUrl?: string): string {
+  // Every submitted value is plain text: escape it once, here, where it enters the HTML.
+  const data = escapeHtmlFields(rawData);
   const preheader = `Nueva solicitud de asesoría de ${data.nombre} - ${data.tipoSeguro}`;
   
   // Format insurance type for display, with the same labels as the LeadForm
